@@ -1904,6 +1904,328 @@
   )
 }
 
+#let bivariate-bicycle-code(
+  loc,
+  l: 6,
+  m: 6,
+  a-shifts: ((3, 0), (0, 1), (0, 2)),
+  b-shifts: ((0, 3), (1, 0), (2, 0)),
+  size: 1,
+  name: "bb",
+  left-color: rgb("#4c78a8"),
+  right-color: rgb("#f28e2b"),
+  x-color: rgb("#d62728"),
+  z-color: rgb("#1f77b4"),
+  point-radius: 0.12,
+) = {
+  assert(l >= 2 and m >= 2, message: "bivariate-bicycle-code requires l >= 2 and m >= 2.")
+  let wrap = (value, period) => {
+    let result = calc.rem(value, period)
+    if result < 0 { result + period } else { result }
+  }
+  let normalize-shifts = (shifts, label) => {
+    assert(shifts.len() == 3, message: label + " must contain exactly three monomial shifts.")
+    let normalized = ()
+    for shift in shifts {
+      assert(type(shift) == array and shift.len() == 2, message: label + " shifts must be (x, y) pairs.")
+      normalized += ((wrap(shift.at(0), l), wrap(shift.at(1), m)),)
+    }
+    for i in range(normalized.len()) {
+      for j in range(i + 1, normalized.len()) {
+        assert(normalized.at(i) != normalized.at(j), message: label + " monomials must remain distinct modulo (l, m).")
+      }
+    }
+    normalized
+  }
+  let a = normalize-shifts(a-shifts, "A")
+  let b = normalize-shifts(b-shifts, "B")
+  let params = (
+    loc: loc,
+    l: l,
+    m: m,
+    a-shifts: a,
+    b-shifts: b,
+    size: size,
+    name: name,
+    left-color: left-color,
+    right-color: right-color,
+    x-color: x-color,
+    z-color: z-color,
+    point-radius: point-radius,
+  )
+  let is-72-code = l == 6 and m == 6 and a == ((3, 0), (0, 1), (0, 2)) and b == ((0, 3), (1, 0), (2, 0))
+  let code-parameters = (
+    n: 2 * l * m,
+    k: if is-72-code { 12 } else { none },
+    d: if is-72-code { 6 } else { none },
+    label: if is-72-code { "[[72,12,6]]" } else { "[[" + str(2 * l * m) + ",?,?]]" },
+  )
+
+  let x0 = loc.at(0)
+  let y0 = loc.at(1)
+  let pitch = size * 1.45
+  let qubit-id = (register, i, j) => (register, wrap(i, l), wrap(j, m))
+  let check-id = (kind, i, j) => (upper(kind), wrap(i, l), wrap(j, m))
+  let id-label = (id) => id.map(part => str(part)).join("-")
+  let qubit-name = (id) => name + "-qubit-" + id-label(id)
+  let check-name = (id) => name + "-check-" + id-label(id)
+  let qubit-anchor = (id) => (name: (qubit-name)(id), anchor: "center")
+  let check-anchor = (id) => (name: (check-name)(id), anchor: "center")
+  let cell-center = (i, j) => (x0 + i * pitch, y0 + j * pitch)
+  let qubit-pos = (register, i, j) => {
+    let center = cell-center(i, j)
+    let dx = if upper(register) == "L" { -0.28 * size } else { 0.28 * size }
+    (center.at(0) + dx, center.at(1))
+  }
+  let check-pos = (kind, i, j) => {
+    let center = cell-center(i, j)
+    let dy = if upper(kind) == "X" { -0.31 * size } else { 0.31 * size }
+    (center.at(0), center.at(1) + dy)
+  }
+
+  let qubits = ()
+  for i in range(l) {
+    for j in range(m) {
+      for register in ("L", "R") {
+        let id = qubit-id(register, i, j)
+        qubits += ((
+          id: id,
+          register: register,
+          index: (i, j),
+          pos: qubit-pos(register, i, j),
+          name: (qubit-name)(id),
+        ),)
+      }
+    }
+  }
+
+  let shift-index = (index, shift, transpose: false) => {
+    let sign = if transpose { -1 } else { 1 }
+    (wrap(index.at(0) + sign * shift.at(0), l), wrap(index.at(1) + sign * shift.at(1), m))
+  }
+  let make-check = (kind, i, j) => {
+    let normalized-kind = upper(kind)
+    let index = (i, j)
+    let support = ()
+    let terms = ()
+    let edges = ()
+    let add-term = (register, shift, polynomial, transpose: false) => {
+      let target = shift-index(index, shift, transpose: transpose)
+      let target-id = qubit-id(register, target.at(0), target.at(1))
+      (
+        id: target-id,
+        term: (qubit: target-id, pauli: normalized-kind),
+        edge: (
+          qubit: target-id,
+          polynomial: polynomial,
+          shift: shift,
+          transpose: transpose,
+        ),
+      )
+    }
+    if normalized-kind == "X" {
+      for shift in a {
+        let item = add-term("L", shift, "A")
+        support += (item.id,)
+        terms += (item.term,)
+        edges += (item.edge,)
+      }
+      for shift in b {
+        let item = add-term("R", shift, "B")
+        support += (item.id,)
+        terms += (item.term,)
+        edges += (item.edge,)
+      }
+    } else {
+      for shift in b {
+        let item = add-term("L", shift, "B", transpose: true)
+        support += (item.id,)
+        terms += (item.term,)
+        edges += (item.edge,)
+      }
+      for shift in a {
+        let item = add-term("R", shift, "A", transpose: true)
+        support += (item.id,)
+        terms += (item.term,)
+        edges += (item.edge,)
+      }
+    }
+    let id = check-id(normalized-kind, i, j)
+    (
+      id: id,
+      kind: normalized-kind,
+      index: index,
+      support: support,
+      terms: terms,
+      edges: edges,
+      pos: check-pos(normalized-kind, i, j),
+      name: (check-name)(id),
+    )
+  }
+
+  let x-checks = ()
+  let z-checks = ()
+  for i in range(l) {
+    for j in range(m) {
+      x-checks += (make-check("X", i, j),)
+      z-checks += (make-check("Z", i, j),)
+    }
+  }
+  let checks = x-checks + z-checks
+  let tanner-edges = ()
+  for check in checks {
+    for edge in check.edges {
+      tanner-edges += ((
+        check: check.id,
+        qubit: edge.qubit,
+        polynomial: edge.polynomial,
+        shift: edge.shift,
+        transpose: edge.transpose,
+      ),)
+    }
+  }
+
+  let resolve-qubit = (id) => {
+    assert(type(id) == array and id.len() == 3, message: "BB qubit id must be (register, i, j).")
+    let target = qubit-id(upper(id.at(0)), id.at(1), id.at(2))
+    let found = none
+    for qubit in qubits {
+      if found == none and qubit.id == target {
+        found = qubit
+      }
+    }
+    found
+  }
+  let resolve-check = (id) => {
+    assert(type(id) == array and id.len() == 3, message: "BB check id must be (kind, i, j).")
+    let target = check-id(upper(id.at(0)), id.at(1), id.at(2))
+    let found = none
+    for check in checks {
+      if found == none and check.id == target {
+        found = check
+      }
+    }
+    found
+  }
+
+  let draw-background = (show-checks: true, show-labels: false) => {
+    import draw: circle, rect, line, content
+    for j in range(m) {
+      line(cell-center(0, j), cell-center(l - 1, j), stroke: (paint: luma(220), thickness: 0.4pt))
+    }
+    for i in range(l) {
+      line(cell-center(i, 0), cell-center(i, m - 1), stroke: (paint: luma(220), thickness: 0.4pt))
+    }
+    for qubit in qubits {
+      let fill = if qubit.register == "L" { left-color } else { right-color }
+      circle(qubit.pos, radius: point-radius * size, fill: fill, stroke: black, name: qubit.name)
+      if show-labels {
+        content(qubit.pos, text(size: 5pt, fill: white, weight: "bold", qubit.register))
+      }
+    }
+    if show-checks {
+      for check in checks {
+        let radius = point-radius * size * 0.72
+        let fill = if check.kind == "X" { x-color } else { z-color }
+        rect(
+          (check.pos.at(0) - radius, check.pos.at(1) - radius),
+          (check.pos.at(0) + radius, check.pos.at(1) + radius),
+          fill: fill,
+          stroke: black,
+          name: check.name,
+        )
+        if show-labels {
+          content(check.pos, text(size: 5pt, fill: white, weight: "bold", check.kind))
+        }
+      }
+    } else {
+      for check in checks {
+        circle(check.pos, radius: 0.01, fill: none, stroke: none, name: check.name)
+      }
+    }
+  }
+
+  let highlight-qubit = (id, radius: none, fill: none, stroke: (paint: purple, thickness: 1pt)) => {
+    import draw: circle
+    let qubit = (resolve-qubit)(id)
+    assert(qubit != none, message: "Unknown BB qubit id \"" + id-label(id) + "\".")
+    circle(qubit.pos, radius: if radius == none { point-radius * size * 1.5 } else { radius }, fill: fill, stroke: stroke)
+  }
+
+  let draw-check-edges = (
+    check,
+    a-stroke: (paint: x-color, thickness: 1pt),
+    b-stroke: (paint: z-color, thickness: 1pt),
+    show-pauli: false,
+  ) => {
+    import draw: line, circle, content
+    for edge in check.edges {
+      let qubit = (resolve-qubit)(edge.qubit)
+      let stroke = if edge.polynomial == "A" { a-stroke } else { b-stroke }
+      line(check.pos, qubit.pos, stroke: stroke)
+      if show-pauli {
+        let marker-pos = (
+          check.pos.at(0) + (qubit.pos.at(0) - check.pos.at(0)) * 0.76,
+          check.pos.at(1) + (qubit.pos.at(1) - check.pos.at(1)) * 0.76,
+        )
+        circle(marker-pos, radius: point-radius * size * 0.72, fill: white, stroke: stroke)
+        content(marker-pos, text(size: 6pt, weight: "bold", check.kind))
+      }
+    }
+  }
+
+  let highlight-check = (
+    id,
+    a-stroke: (paint: x-color, thickness: 1pt),
+    b-stroke: (paint: z-color, thickness: 1pt),
+    show-pauli: true,
+  ) => {
+    import draw: circle
+    let check = (resolve-check)(id)
+    assert(check != none, message: "Unknown BB check id \"" + id-label(id) + "\".")
+    draw-check-edges(check, a-stroke: a-stroke, b-stroke: b-stroke, show-pauli: show-pauli)
+    circle(check.pos, radius: point-radius * size, fill: white, stroke: if check.kind == "X" { a-stroke } else { b-stroke })
+  }
+
+  let draw-connectivity = (
+    kind: none,
+    polynomial: none,
+    a-stroke: (paint: x-color, thickness: 0.45pt),
+    b-stroke: (paint: z-color, thickness: 0.45pt),
+  ) => {
+    let normalized-kind = if kind == none { none } else { upper(str(kind)) }
+    let normalized-polynomial = if polynomial == none { none } else { upper(str(polynomial)) }
+    for check in checks {
+      if normalized-kind == none or check.kind == normalized-kind {
+        let filtered = if normalized-polynomial == none {
+          check
+        } else {
+          let edges = check.edges.filter(edge => edge.polynomial == normalized-polynomial)
+          (..check, edges: edges)
+        }
+        draw-check-edges(filtered, a-stroke: a-stroke, b-stroke: b-stroke)
+      }
+    }
+  }
+
+  (
+    params: params,
+    code-parameters: code-parameters,
+    polynomials: (a: a, b: b),
+    qubits: qubits,
+    x-checks: x-checks,
+    z-checks: z-checks,
+    checks: checks,
+    tanner-edges: tanner-edges,
+    draw-background: draw-background,
+    draw-connectivity: draw-connectivity,
+    qubit-anchor: qubit-anchor,
+    check-anchor: check-anchor,
+    highlight-qubit: highlight-qubit,
+    highlight-check: highlight-check,
+  )
+}
+
 #let stabilizer-label(loc, size:1, color1:yellow, color2:aqua) = {
   import draw: *
   let x = loc.at(0)
