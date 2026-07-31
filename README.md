@@ -117,6 +117,31 @@ Here is the $〚98,8,12〛$ BB-code style annotation migrated to object helpers:
 ```
 ![BB code](examples/toric2.png)
 
+## Bivariate bicycle code
+
+`bivariate-bicycle-code(...)` constructs the CSS checks of `QC(A, B)` directly from monomial shifts on `Z_l × Z_m`. It follows `H_X = [A | B]` and `H_Z = [B^T | A^T]`; the default is the `[[72,12,6]]` example with `A = x^3 + y + y^2` and `B = y^3 + x + x^2`.
+
+```typ
+#canvas({
+  let code = bivariate-bicycle-code((0, 0), size: 0.9)
+  (code.draw-background)(show-labels: true)
+  (code.highlight-check)(("X", 0, 0))
+  (code.highlight-check)(("Z", 3, 3))
+})
+```
+
+- `code.code-parameters`: computed block length and known `k`, `d` metadata for the default code.
+- `code.polynomials`: normalized A and B monomial shifts.
+- `code.qubits`: `L` and `R` data-register records.
+- `code.x-checks`, `code.z-checks`, and `code.checks`: weight-six CSS checks with explicit support and polynomial-edge records.
+- `code.tanner-edges`: the full degree-six Tanner graph.
+- `code.qubit-anchor(id)` and `code.check-anchor(id)`: stable annotation anchors.
+- `code.highlight-check(id)` and `code.draw-connectivity(...)`: inspect one check or a filtered Tanner layer.
+
+Custom polynomial shifts use `(x-power, y-power)` pairs and are reduced modulo `(l, m)`.
+
+![Bivariate bicycle code](examples/bivariate_bicycle.png)
+
 ## 2D color code
 `color-code-2d` now returns a geometry object instead of drawing directly. This is a breaking change in `0.2.x`: construct the patch first, then draw and annotate it explicitly inside `canvas`.
 
