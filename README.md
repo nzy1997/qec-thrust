@@ -3,6 +3,26 @@ This is a Typst package for visualizing quantum error correction codes.
 
 **Note: Requires CeTZ version >= 0.4.0 and compiler version >= 0.13**
 
+## Five-qubit perfect code
+
+`five-qubit-code(...)` draws the `[[5,1,3]]` perfect code as a cyclic pentagon. The returned object exposes the five physical qubits, four weight-four stabilizer generators, and the logical `XXXXX` and `ZZZZZ` operators.
+
+```typ
+#canvas({
+  let code = five-qubit-code((0, 0), size: 3)
+  (code.draw-background)()
+  (code.highlight-stabilizer)(1)
+})
+```
+
+- `code.qubits`: physical-qubit records with ids `1` through `5`.
+- `code.stabilizers`: generators `XZZXI`, `IXZZX`, `XIXZZ`, and `ZXIXZ`.
+- `code.logical-operators`: logical X and Z records.
+- `code.qubit-anchor(id)`, `code.stabilizer-anchor(id)`, and `code.logical-anchor(kind)`: stable anchors for annotations.
+- `code.highlight-qubit(id)`, `code.highlight-stabilizer(id)`, and `code.highlight-logical(kind)`: drawing helpers.
+
+![Five-qubit perfect code](examples/five_qubit.png)
+
 
 ## Steane code
 `steane-code(...)` now follows the lightweight object-style API too: construct the figure, call `code.draw-background()`, then attach labels with `code.qubit-anchor(id)`. Steane qubit ids stay simple integer labels `1` through `7`.

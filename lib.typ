@@ -1,5 +1,176 @@
 #import "@preview/cetz:0.4.0": canvas,draw
 
+#let five-qubit-code(
+  loc,
+  size: 3,
+  name: "five-qubit",
+  point-radius: 0.16,
+  qubit-fill: black,
+  edge-stroke: black,
+) = {
+  let params = (
+    loc: loc,
+    size: size,
+    name: name,
+    point-radius: point-radius,
+    qubit-fill: qubit-fill,
+    edge-stroke: edge-stroke,
+  )
+
+  let x0 = loc.at(0)
+  let y0 = loc.at(1)
+  let center = (x0, y0)
+  let qubit-name = (id) => name + "-qubit-" + str(id)
+  let stabilizer-name = (id) => name + "-stabilizer-" + str(id)
+  let logical-name = (kind) => name + "-logical-" + kind
+  let qubit-anchor = (id) => (name: (qubit-name)(id), anchor: "center")
+  let stabilizer-anchor = (id) => (name: (stabilizer-name)(id), anchor: "center")
+  let logical-anchor = (kind) => (name: (logical-name)(kind), anchor: "center")
+
+  let qubits = ()
+  for i in range(5) {
+    let angle = -90deg + i * 72deg
+    qubits += ((
+      id: i + 1,
+      pos: (x0 + size * calc.cos(angle), y0 + size * calc.sin(angle)),
+      name: (qubit-name)(i + 1),
+    ),)
+  }
+
+  let stabilizer-paulis = (
+    ("X", "Z", "Z", "X", "I"),
+    ("I", "X", "Z", "Z", "X"),
+    ("X", "I", "X", "Z", "Z"),
+    ("Z", "X", "I", "X", "Z"),
+  )
+  let stabilizers = ()
+  for (index, paulis) in stabilizer-paulis.enumerate() {
+    let support = ()
+    for (qubit-index, pauli) in paulis.enumerate() {
+      if pauli != "I" {
+        support += (qubit-index + 1,)
+      }
+    }
+    let angle = -135deg + index * 90deg
+    stabilizers += ((
+      id: index + 1,
+      paulis: paulis,
+      support: support,
+      pos: (x0 + size * 0.3 * calc.cos(angle), y0 + size * 0.3 * calc.sin(angle)),
+      name: (stabilizer-name)(index + 1),
+    ),)
+  }
+
+  let logical-operators = (
+    x: (kind: "X", paulis: ("X", "X", "X", "X", "X"), support: (1, 2, 3, 4, 5)),
+    z: (kind: "Z", paulis: ("Z", "Z", "Z", "Z", "Z"), support: (1, 2, 3, 4, 5)),
+  )
+
+  let resolve-qubit = (id) => {
+    let found = none
+    for qubit in qubits {
+      if found == none and str(qubit.id) == str(id) {
+        found = qubit
+      }
+    }
+    found
+  }
+
+  let resolve-stabilizer = (id) => {
+    let found = none
+    for stabilizer in stabilizers {
+      if found == none and str(stabilizer.id) == str(id) {
+        found = stabilizer
+      }
+    }
+    found
+  }
+
+  let pauli-marker = (pos, pauli, radius, fill, stroke) => {
+    import draw: circle, content
+    circle(pos, radius: radius, fill: fill, stroke: stroke)
+    content(pos, text(size: 8pt, weight: "bold", pauli))
+  }
+
+  let draw-background = (show-qubit-labels: true) => {
+    import draw: circle, line, content
+    let polygon = qubits.map(qubit => qubit.pos)
+    line(..polygon, close: true, stroke: edge-stroke)
+    for stabilizer in stabilizers {
+      circle(stabilizer.pos, radius: 0.01, fill: none, stroke: none, name: stabilizer.name)
+    }
+    circle(center, radius: 0.01, fill: none, stroke: none, name: (logical-name)("x"))
+    circle(center, radius: 0.01, fill: none, stroke: none, name: (logical-name)("z"))
+    for qubit in qubits {
+      circle(qubit.pos, radius: point-radius, fill: qubit-fill, stroke: none, name: qubit.name)
+      if show-qubit-labels {
+        content(qubit.pos, text(size: 8pt, fill: white, weight: "bold", str(qubit.id)))
+      }
+    }
+  }
+
+  let highlight-qubit = (id, radius: none, fill: none, stroke: (paint: red, thickness: 1pt)) => {
+    import draw: circle
+    let qubit = (resolve-qubit)(id)
+    assert(qubit != none, message: "Unknown five-qubit code qubit id \"" + str(id) + "\".")
+    circle(qubit.pos, radius: if radius == none { point-radius * 1.5 } else { radius }, fill: fill, stroke: stroke)
+  }
+
+  let highlight-stabilizer = (
+    id,
+    marker-radius: none,
+    marker-fill: white,
+    marker-stroke: (paint: red, thickness: 1pt),
+  ) => {
+    let stabilizer = (resolve-stabilizer)(id)
+    assert(stabilizer != none, message: "Unknown five-qubit stabilizer id \"" + str(id) + "\".")
+    let radius = if marker-radius == none { point-radius * 0.9 } else { marker-radius }
+    for qubit-id in stabilizer.support {
+      let qubit = (resolve-qubit)(qubit-id)
+      let label-pos = (
+        center.at(0) + (qubit.pos.at(0) - center.at(0)) * 0.72,
+        center.at(1) + (qubit.pos.at(1) - center.at(1)) * 0.72,
+      )
+      let pauli = stabilizer.paulis.at(qubit-id - 1)
+      pauli-marker(label-pos, pauli, radius, marker-fill, marker-stroke)
+    }
+  }
+
+  let highlight-logical = (
+    kind,
+    marker-radius: none,
+    marker-fill: white,
+    marker-stroke: (paint: blue, thickness: 1pt),
+  ) => {
+    let normalized = lower(str(kind))
+    assert(normalized == "x" or normalized == "z", message: "Five-qubit logical operator must be \"x\" or \"z\".")
+    let logical = if normalized == "x" { logical-operators.x } else { logical-operators.z }
+    let radius = if marker-radius == none { point-radius * 0.9 } else { marker-radius }
+    for qubit-id in logical.support {
+      let qubit = (resolve-qubit)(qubit-id)
+      let label-pos = (
+        center.at(0) + (qubit.pos.at(0) - center.at(0)) * 0.72,
+        center.at(1) + (qubit.pos.at(1) - center.at(1)) * 0.72,
+      )
+      pauli-marker(label-pos, logical.kind, radius, marker-fill, marker-stroke)
+    }
+  }
+
+  (
+    params: params,
+    qubits: qubits,
+    stabilizers: stabilizers,
+    logical-operators: logical-operators,
+    draw-background: draw-background,
+    qubit-anchor: qubit-anchor,
+    stabilizer-anchor: stabilizer-anchor,
+    logical-anchor: logical-anchor,
+    highlight-qubit: highlight-qubit,
+    highlight-stabilizer: highlight-stabilizer,
+    highlight-logical: highlight-logical,
+  )
+}
+
 #let steane-code(loc,size:4, color1:yellow, color2:aqua,color3:olive,name: "steane",point-radius:0.1) = {
   let params = (
     loc: loc,
