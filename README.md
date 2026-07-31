@@ -46,6 +46,28 @@ Here is an example of two surface codes:
 ```
 ![Surface code](examples/surface.png)
 
+## XZZX surface code
+
+`xzzx-surface-code(...)` applies alternating Hadamard rotations to the rotated CSS surface-code patch. Interior checks use a uniform row-major `XZZX` pattern, while boundary checks and logical strings are derived from the same basis transformation.
+
+```typ
+#canvas({
+  let code = xzzx-surface-code((0, 0), 5, 5, size: 1.1)
+  (code.draw-background)()
+  (code.highlight-stabilizer)(("face", 1, 1))
+  (code.highlight-logical)("z")
+  (code.highlight-error-chain)(((0, 4), (1, 3), (2, 2), (3, 1), (4, 0)), pauli: "Z")
+})
+```
+
+- `code.stabilizers`: canonical face and weight-two boundary checks with explicit Pauli terms.
+- `code.boundaries`: the boundary-check subset.
+- `code.logical-operators`: alternating-basis logical X and Z strings.
+- `code.stabilizer-anchor(id)` and `code.logical-anchor(kind)`: stable annotation anchors.
+- `code.highlight-stabilizer(id)`, `code.highlight-logical(kind)`, and `code.highlight-error-chain(ids, pauli: ...)`: XZZX-aware drawing helpers.
+
+![XZZX surface code](examples/xzzx_surface.png)
+
 ## Toric code
 `toric-code(...)` now returns a reusable object API. Build the object first, call `code.draw-background()`, then annotate through stable helpers.
 

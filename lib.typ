@@ -189,6 +189,273 @@
   )
 }
 
+#let xzzx-surface-code(
+  loc,
+  m,
+  n,
+  size: 1,
+  color1: yellow,
+  color2: aqua,
+  name: "xzzx",
+  type-tag: true,
+  point-radius: 0.08,
+  boundary-bulge: 0.7,
+) = {
+  assert(m >= 2 and n >= 2, message: "xzzx-surface-code requires m >= 2 and n >= 2.")
+  let params = (
+    loc: loc,
+    m: m,
+    n: n,
+    size: size,
+    color1: color1,
+    color2: color2,
+    name: name,
+    type-tag: type-tag,
+    point-radius: point-radius,
+    boundary-bulge: boundary-bulge,
+  )
+  let base = surface-code(
+    loc,
+    m,
+    n,
+    size: size,
+    color1: color1,
+    color2: color2,
+    name: name,
+    type-tag: type-tag,
+    point-radius: point-radius,
+    boundary-bulge: boundary-bulge,
+  )
+  let x0 = loc.at(0)
+  let y0 = loc.at(1)
+
+  let normalize-qubit-id = (id) => {
+    if type(id) == array {
+      assert(id.len() == 2, message: "XZZX qubit id must be (i, j).")
+      str(id.at(0)) + "-" + str(id.at(1))
+    } else {
+      str(id)
+    }
+  }
+  let normalize-stabilizer-id = (id) => {
+    if type(id) == array {
+      id.map(part => str(part)).join("-")
+    } else {
+      str(id)
+    }
+  }
+  let stabilizer-name = (id) => name + "-stabilizer-" + normalize-stabilizer-id(id)
+  let logical-name = (kind) => name + "-logical-" + lower(str(kind))
+  let stabilizer-anchor = (id) => (name: (stabilizer-name)(id), anchor: "center")
+  let logical-anchor = (kind) => (name: (logical-name)(kind), anchor: "center")
+
+  let resolve-qubit = (id) => {
+    let target = normalize-qubit-id(id)
+    let found = none
+    for qubit in base.qubits {
+      if found == none and normalize-qubit-id(qubit.id) == target {
+        found = qubit
+      }
+    }
+    found
+  }
+
+  // The XZZX patch is obtained from the CSS rotated surface code by a
+  // Hadamard rotation on every odd-parity data qubit.
+  let transform-pauli = (css-pauli, qubit-id) => {
+    let odd = calc.rem(qubit-id.at(0) + qubit-id.at(1), 2) != 0
+    if odd {
+      if css-pauli == "X" { "Z" } else { "X" }
+    } else {
+      css-pauli
+    }
+  }
+
+  let make-stabilizer = (id, kind, support, pos, css-pauli, boundary: none) => {
+    let paulis = ()
+    let terms = ()
+    for qubit-id in support {
+      let pauli = transform-pauli(css-pauli, qubit-id)
+      paulis += (pauli,)
+      terms += ((qubit: qubit-id, pauli: pauli),)
+    }
+    (
+      id: id,
+      kind: kind,
+      support: support,
+      paulis: paulis,
+      terms: terms,
+      pos: pos,
+      css-pauli: css-pauli,
+      boundary: boundary,
+      name: (stabilizer-name)(id),
+    )
+  }
+
+  let stabilizers = ()
+  for i in range(m - 1) {
+    for j in range(n - 1) {
+      let even = calc.rem(i + j, 2) == 0
+      let css-pauli = if type-tag == even { "X" } else { "Z" }
+      let support = ((i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1))
+      let center = (x0 + (i + 0.5) * size, y0 + (j + 0.5) * size)
+      stabilizers += (make-stabilizer(("face", i, j), "face", support, center, css-pauli),)
+
+      let boundary-pauli = if css-pauli == "X" { "Z" } else { "X" }
+      if type-tag == even {
+        if i == 0 {
+          let boundary-pos = (x0 - boundary-bulge * size * 0.45, y0 + (j + 0.5) * size)
+          stabilizers += (make-stabilizer(("left", j), "boundary", ((i, j), (i, j + 1)), boundary-pos, boundary-pauli, boundary: "left"),)
+        }
+        if i == m - 2 {
+          let boundary-pos = (x0 + (m - 1 + boundary-bulge * 0.45) * size, y0 + (j + 0.5) * size)
+          stabilizers += (make-stabilizer(("right", j), "boundary", ((i + 1, j), (i + 1, j + 1)), boundary-pos, boundary-pauli, boundary: "right"),)
+        }
+      } else {
+        if j == 0 {
+          let boundary-pos = (x0 + (i + 0.5) * size, y0 - boundary-bulge * size * 0.45)
+          stabilizers += (make-stabilizer(("top", i), "boundary", ((i, j), (i + 1, j)), boundary-pos, boundary-pauli, boundary: "top"),)
+        }
+        if j == n - 2 {
+          let boundary-pos = (x0 + (i + 0.5) * size, y0 + (n - 1 + boundary-bulge * 0.45) * size)
+          stabilizers += (make-stabilizer(("bottom", i), "boundary", ((i, j + 1), (i + 1, j + 1)), boundary-pos, boundary-pauli, boundary: "bottom"),)
+        }
+      }
+    }
+  }
+
+  let boundaries = stabilizers.filter(stabilizer => stabilizer.kind == "boundary")
+  let make-logical = (kind, support, css-pauli) => {
+    let paulis = ()
+    let terms = ()
+    for qubit-id in support {
+      let pauli = transform-pauli(css-pauli, qubit-id)
+      paulis += (pauli,)
+      terms += ((qubit: qubit-id, pauli: pauli),)
+    }
+    (kind: kind, support: support, paulis: paulis, terms: terms)
+  }
+  let logical-x-support = range(n).map(j => (0, j))
+  let logical-z-support = range(m).map(i => (i, 0))
+  let logical-operators = (
+    x: make-logical("x", logical-x-support, "X"),
+    z: make-logical("z", logical-z-support, "Z"),
+  )
+
+  let resolve-stabilizer = (id) => {
+    let target = normalize-stabilizer-id(id)
+    let found = none
+    for stabilizer in stabilizers {
+      if found == none and normalize-stabilizer-id(stabilizer.id) == target {
+        found = stabilizer
+      }
+    }
+    found
+  }
+
+  let pauli-marker = (pos, pauli, radius, fill, stroke) => {
+    import draw: circle, content
+    circle(pos, radius: radius, fill: fill, stroke: stroke)
+    content(pos, text(size: 7pt, weight: "bold", pauli))
+  }
+
+  let draw-background = (show-stabilizer-labels: false) => {
+    import draw: circle, content
+    (base.draw-background)()
+    for stabilizer in stabilizers {
+      circle(stabilizer.pos, radius: 0.01, fill: none, stroke: none, name: stabilizer.name)
+      if show-stabilizer-labels {
+        content(stabilizer.pos, text(size: 6pt, weight: "bold", stabilizer.paulis.join("")))
+      }
+    }
+    let logical-x-center = (resolve-qubit)(logical-x-support.at(calc.floor(logical-x-support.len() / 2))).pos
+    let logical-z-center = (resolve-qubit)(logical-z-support.at(calc.floor(logical-z-support.len() / 2))).pos
+    circle(logical-x-center, radius: 0.01, fill: none, stroke: none, name: (logical-name)("x"))
+    circle(logical-z-center, radius: 0.01, fill: none, stroke: none, name: (logical-name)("z"))
+  }
+
+  let highlight-stabilizer = (
+    id,
+    edge-stroke: (paint: red, thickness: 1pt),
+    marker-fill: white,
+    marker-radius: none,
+  ) => {
+    import draw: line
+    let stabilizer = (resolve-stabilizer)(id)
+    assert(stabilizer != none, message: "Unknown XZZX stabilizer id \"" + normalize-stabilizer-id(id) + "\".")
+    let radius = if marker-radius == none { point-radius * size * 1.15 } else { marker-radius }
+    for term in stabilizer.terms {
+      let qubit = (resolve-qubit)(term.qubit)
+      line(stabilizer.pos, qubit.pos, stroke: edge-stroke)
+      let marker-pos = (
+        stabilizer.pos.at(0) + (qubit.pos.at(0) - stabilizer.pos.at(0)) * 0.76,
+        stabilizer.pos.at(1) + (qubit.pos.at(1) - stabilizer.pos.at(1)) * 0.76,
+      )
+      pauli-marker(marker-pos, term.pauli, radius, marker-fill, edge-stroke)
+    }
+  }
+
+  let highlight-logical = (
+    kind,
+    edge-stroke: (paint: blue, thickness: 1pt),
+    marker-fill: white,
+    marker-radius: none,
+  ) => {
+    import draw: line
+    let normalized = lower(str(kind))
+    assert(normalized == "x" or normalized == "z", message: "XZZX logical operator must be \"x\" or \"z\".")
+    let logical = if normalized == "x" { logical-operators.x } else { logical-operators.z }
+    let positions = logical.support.map(id => (resolve-qubit)(id).pos)
+    line(..positions, stroke: edge-stroke)
+    let radius = if marker-radius == none { point-radius * size * 1.15 } else { marker-radius }
+    for term in logical.terms {
+      let qubit = (resolve-qubit)(term.qubit)
+      pauli-marker(qubit.pos, term.pauli, radius, marker-fill, edge-stroke)
+    }
+  }
+
+  let highlight-error-chain = (
+    qubit-ids,
+    pauli: "Z",
+    edge-stroke: (paint: purple, thickness: 1pt),
+    marker-fill: white,
+    marker-radius: none,
+  ) => {
+    import draw: line
+    assert(qubit-ids.len() > 0, message: "XZZX error chain requires at least one qubit id.")
+    let normalized-pauli = upper(str(pauli))
+    assert(normalized-pauli == "X" or normalized-pauli == "Y" or normalized-pauli == "Z", message: "XZZX error pauli must be X, Y, or Z.")
+    let qubits = qubit-ids.map(id => {
+      let qubit = (resolve-qubit)(id)
+      assert(qubit != none, message: "Unknown XZZX qubit id \"" + normalize-qubit-id(id) + "\".")
+      qubit
+    })
+    if qubits.len() > 1 {
+      line(..qubits.map(qubit => qubit.pos), stroke: edge-stroke)
+    }
+    let radius = if marker-radius == none { point-radius * size * 1.15 } else { marker-radius }
+    for qubit in qubits {
+      pauli-marker(qubit.pos, normalized-pauli, radius, marker-fill, edge-stroke)
+    }
+  }
+
+  (
+    params: params,
+    qubits: base.qubits,
+    stabilizers: stabilizers,
+    boundaries: boundaries,
+    logical-operators: logical-operators,
+    draw-background: draw-background,
+    qubit-anchor: base.qubit-anchor,
+    stabilizer-anchor: stabilizer-anchor,
+    logical-anchor: logical-anchor,
+    highlight-qubit: base.highlight-qubit,
+    highlight-stabilizer: highlight-stabilizer,
+    highlight-logical: highlight-logical,
+    highlight-error-chain: highlight-error-chain,
+  )
+}
+
 #let color-code-2d-render(
   loc,
   tiling: "6.6.6",
